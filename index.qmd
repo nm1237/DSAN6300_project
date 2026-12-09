@@ -84,17 +84,17 @@ q7 = pd.read_csv("data/q7.csv", parse_dates=["FlightDate"])
 :::
 :::
 
-Somewhere in June 2023, an American Airlines flight pushed back from the gate **61½ hours late**. That's two and a half days of waiting: long enough to have driven across the country instead.
+On one day in June 2023, an American Airlines flight left the gate **61½ hours late**, more than two and a half days behind schedule. It is the most extreme delay in that month's federal on-time records, and a useful starting point, because it is exactly the kind of number that shapes how travelers think about flying.
 
-That flight is real. It sits in the U.S. Department of Transportation's on-time records, alongside every other domestic flight that month. I loaded all **577,262** of them into a MySQL database on AWS and asked the questions any traveler asks when booking a summer trip: *Will my flight be late? When should I fly? Which airport should I avoid? Will my flight even take off?*
+To see how typical delays like this really are, I loaded all 577,262 domestic flights from June 2023, the start of the summer travel peak, into a MySQL database on AWS and used SQL to answer four questions a traveler might ask: *Will my flight be late? When should I fly? Which airport should I avoid? Will my flight take off at all?*
 
-The answers kept pointing to the same lesson: **the flight you'll actually take is usually fine. The scary numbers come from rare disasters, quirks of the calendar, and airports with almost no flights.** Here's how to tell them apart.
+The answers point to a consistent pattern. For most travelers, flying in June 2023 went smoothly. The figures that look most alarming come from a small number of extreme cases, from how the calendar fell that month, and from airports with very few flights. This analysis separates those effects from the typical experience.
 
 ## 1. Will my flight be late?
 
-Probably not by much. More than half of the flights that took off (**54.5%**) left on time or early, so the *typical* delay, the median, was **0 minutes**.
+For most passengers, not by much. More than half of the flights that departed (**54.5%**) left on time or early, which puts the median delay at 0 minutes.
 
-But every airline has a horror story. Here is each one's single worst departure of the month:
+The worst cases, however, are severe. Every airline had at least one departure that left many hours late:
 
 ::: {#fig-max-delay}
 ```{python}
@@ -115,9 +115,9 @@ style(fig, height=480).show()
 Longest single departure delay per airline, June 2023 (Problem 1).
 :::
 
-That's our 61½-hour American Airlines flight (**3,695 minutes**) at the top, with SkyWest close behind at more than two days. Even the airline with the *mildest* worst case, Southwest, had a flight leave 9 hours late.
+American Airlines' longest delay, 3,695 minutes, is the 61½-hour flight described above, and SkyWest's worst flight was delayed by more than two days. Even Southwest, the airline with the shortest worst-case delay, had a flight leave 9 hours late.
 
-So how early can a flight leave? If delays and early departures were mirror images, this next chart would look just as dramatic:
+Early departures show a very different pattern. Here the scale is minutes rather than hours:
 
 ::: {#fig-max-early}
 ```{python}
@@ -137,16 +137,16 @@ Earliest single departure per airline, in minutes ahead of schedule (Problem 2).
 :::
 
 ::: {.takeaway}
-**Takeaway: late has no ceiling, early has a floor.** The earliest any flight left all month was **48 minutes** ahead of schedule (Alaska Airlines). The latest was **61½ hours** behind. A plane can't leave much before its passengers arrive, but nothing stops it from leaving days late. A handful of extreme delays drag the **average** up to 21 minutes, even though the **typical** flight wasn't late at all.
+**Takeaway:** delays and early departures are not symmetric. The earliest any flight left all month was 48 minutes ahead of schedule (Alaska Airlines), compared with a latest departure of 61½ hours behind. Because a plane cannot leave long before its passengers board, early departures are limited, while delays are not. As a result, a small number of extreme delays raise the average delay to 21 minutes, even though the typical flight left on time.
 :::
 
-If the average delay can mislead you, what about the obvious advice: *avoid the busiest days*?
+Averages can mislead in other ways too, including when comparing days of the week.
 
 ## 2. When should I fly?
 
-Rank the days of the week by total flights and the answer looks obvious: **Friday** and **Thursday** are the busiest, by a wide margin.
+A common piece of travel advice is to avoid the busiest days. Ranking the days of the week by total flights puts **Friday** and **Thursday** at the top.
 
-Look at a calendar, though. June 2023 started on a Thursday, so the month had **five** Thursdays and **five** Fridays, but only **four** of every other day. Those two days had a head start of an extra day each.
+However, June 2023 began on a Thursday, so the month contained five Thursdays and five Fridays but only four of every other day. Each of those two days therefore had an extra day of flights counted in its total.
 
 ::: {#fig-weekday}
 ```{python}
@@ -187,9 +187,9 @@ fig.show()
 Flights by day of week: total for June (left, Problem 3) vs. average per occurrence of that day (right).
 :::
 
-Divide by the number of times each day occurred, and the "busiest day" race becomes a three-way tie: **Friday, Monday and Thursday** all run about 19,900–20,000 flights a day. The real outlier is at the other end. **Saturday** is the quiet day, with about 2,100 fewer flights than an average weekday.
+Once each total is divided by the number of times that day occurred, Friday, Monday and Thursday are nearly tied at about 19,900–20,000 flights a day. The day that does stand out is **Saturday**, with about 2,100 fewer flights than an average weekday.
 
-Follow the month day by day and you can see the rhythm. A 3-day rolling average smooths out the noise, and every week the same thing happens: Saturday dips, then traffic climbs right back.
+The daily data confirm this weekly rhythm. The 3-day rolling average smooths out day-to-day variation, and the same pattern repeats each week: traffic drops on Saturday and recovers the following day.
 
 ::: {#fig-daily}
 ```{python}
@@ -223,20 +223,20 @@ Flights per day in June 2023, with the 3-day rolling average (Problem 7).
 :::
 
 ::: {.takeaway}
-**Takeaway: check the calendar before you trust a total.** "Friday is the busiest day" is mostly an artifact of June having five Fridays. Compare *per day*, and the one real signal is the **Saturday lull**, the lightest day of the week for air traffic. Otherwise, traffic was remarkably steady: the rolling average never left the 18,700–19,800 range.
+**Takeaway:** Friday's first-place ranking is largely an effect of the calendar, which is why totals should be compared per day. On that basis, the only clear difference is the Saturday lull. Otherwise, traffic was remarkably steady, with the rolling average staying between about 18,700 and 19,800 flights a day.
 :::
 
 *(The y-axis starts at 16,500 to make the weekly rhythm visible. The Saturday dip is about 11% below an average weekday.)*
 
-Knowing *when* to fly is half of it. The other half is *where*.
+Timing is only part of the picture, though. Where a flight departs from matters as well.
 
 ## 3. Which airport should I avoid?
 
-Ask SQL for the airport with the highest average departure delay, and you get an answer you probably didn't expect: not a giant hub like Atlanta or Chicago, but **Santa Maria, California (SMX)**, at **71.9 minutes** on average.
+Asked for the airport with the highest average departure delay, SQL returns a surprising answer: Santa Maria, California (SMX), a small regional airport, with an average of **71.9 minutes**.
 
-Santa Maria had only **9 departures** all month. With so few flights, two or three bad days are enough to top the national rankings. Among airports busy enough to matter to most travelers (1,000+ departures), the worst was Fort Lauderdale (FLL) at **40.2 minutes**: still bad, but far from Santa Maria's headline number.
+Santa Maria had only 9 departures in the entire month, so a few heavily delayed flights were enough to place it first nationally. Among airports with at least 1,000 departures, the highest average belonged to Fort Lauderdale (FLL) at 40.2 minutes, which is still high but much closer to what most travelers would experience.
 
-The same trap catches every airline. Here is each airline's "worst airport", colored by how many flights the average is based on:
+The same small-sample effect appears when each airline's worst airport is identified. In the chart below, each bar is colored by the number of flights its average is based on:
 
 ::: {#fig-airline-airport}
 ```{python}
@@ -270,10 +270,10 @@ fig.show()
 Each airline's highest-average-delay departure airport (Problem 5). Color shows how many flights that average is based on. The worst airport overall was Santa Maria (SMX), at 71.9 minutes (Problem 4).
 :::
 
-The orange bars tell the story. SkyWest's worst airport, Baltimore, averaged a staggering **376 minutes**, from just **3 flights**. Envoy's Green Bay "average" is a **single flight**. In all, **nine of the fifteen** "worst airports" rest on fewer than 30 departures. Only a few, like Delta at Dallas Love Field (229 departures), rest on enough flights to suggest a lasting problem rather than a few unlucky days.
+Many of these results rest on very few flights. SkyWest's worst airport, Baltimore, averaged 376 minutes across just **3 flights**, and Envoy's Green Bay figure reflects a **single flight**. Nine of the fifteen results are based on fewer than 30 departures. Delta at Dallas Love Field (229 departures) is one of the few large enough to suggest a persistent problem rather than a handful of unlucky days.
 
 ::: {.takeaway}
-**Takeaway: the fewer the flights, the louder the bad days.** A "highest average" query rewards the smallest groups, because the fewer flights there are, the more one disaster moves the average. The SQL answers are correct, but before you act on them, ask *how many flights is this based on?* A minimum threshold (for example `HAVING COUNT(*) >= 30`) or a median would give a fairer ranking.
+**Takeaway:** a ranking of averages favors the smallest groups, since a single severe delay has a much larger effect on an average of 3 flights than on an average of 3,000. The SQL results are correct, but they should be read alongside the number of flights behind them. A minimum threshold (for example `HAVING COUNT(*) >= 30`) or a median would produce a fairer ranking.
 :::
 
 Everything so far has been about flights that left late, but some never left at all.
@@ -285,7 +285,7 @@ Everything so far has been about flights that left late, but some never left at 
 total_cancelled = int(q6a.number_of_cancelled_flights.iloc[0])
 ```
 
-**12,219 flights** never left the ground in June 2023. That's about **1 in every 47**, or 2.1%. The easy assumption is that it was the weather. The airlines' own reason codes tell a more complicated story:
+In June 2023, **12,219 flights** were canceled, about 1 in every 47 (2.1%). It is easy to assume the weather was responsible, but the reason codes recorded for each cancellation show a more varied picture:
 
 ::: {#fig-cancel-reasons}
 ```{python}
@@ -310,9 +310,9 @@ style(fig, height=300).show()
 Cancellations by reason, June 2023 (supplementary query; totals sum to Problem 6a).
 :::
 
-Weather was the leading cause (**43%**), but not by much. Close behind at **38%** were the airlines' own problems ("Carrier": crew, maintenance, aircraft). Add the National Air System (air-traffic control, congestion, airport operations) at **19%**, and **more than half** of all cancellations weren't officially blamed on the weather at all.
+Weather was the most common reason (43%), but carrier-related problems such as crew, maintenance and aircraft issues were close behind (38%). The National Air System, which covers air-traffic control, congestion and airport operations, accounted for another 19%. Together, these non-weather causes make up more than half of all cancellations.
 
-The mix also depends heavily on *where* you fly from. Finding the most common reason at each departure airport shows how much it varies. Here are the 15 airports with the most cancellations for their top reason:
+The leading cause also differs considerably from one airport to another. The chart below shows the 15 departure airports with the most cancellations for their most frequent reason:
 
 ::: {#fig-cancel-airports}
 ```{python}
@@ -343,30 +343,30 @@ style(fig, height=520).show()
 Most frequent cancellation reason at the 15 departure airports with the most cancellations for that reason (Problem 6b).
 :::
 
-Three airports in the same metro area, three different problems. **Newark** lost the most flights to **weather** (648 cancellations). A few miles away, **LaGuardia** and **JFK** were dominated by **National Air System** problems: too many planes for New York's crowded airspace. Meanwhile, cancellations at **Denver**, **Chicago O'Hare** and **Atlanta** were mostly the **carriers'** own doing.
+The New York area illustrates this well. At **Newark**, most cancellations were weather-related (648). At **LaGuardia** and **JFK**, only a few miles away, the leading cause was the National Air System, reflecting heavy congestion in New York's airspace. At **Denver**, **Chicago O'Hare** and **Atlanta**, by contrast, most cancellations were attributed to the carriers themselves.
 
-Across all 264 airports with any cancellations, weather was the top reason at 147 of them, carrier at 95, and National Air System at 44. Those add up to more than 264 because 23 airports had a **tie** between two reasons, and the query keeps both rather than picking one arbitrarily.
+Across all 264 airports with any cancellations, weather was the top reason at 147 of them, carrier at 95, and National Air System at 44. Those add up to more than 264 because 23 airports had a tie between two reasons, and the query keeps both rather than picking one arbitrarily.
 
 ::: {.takeaway}
-**Takeaway: "it was the weather" is only part of the story.** About **4 in 10** cancellations came from problems the airlines themselves control, and in New York the bottleneck is the air-traffic system itself. If you're choosing where to connect, ask *why* an airport cancels flights, not just *how often*.
+**Takeaway:** weather is the single largest cause of cancellations, but it accounts for less than half of them. About 4 in 10 stem from problems within the airlines' control, and in New York the capacity of the air-traffic system is the main constraint. For travelers choosing a connecting airport, the reason an airport cancels flights can matter as much as how often it does.
 :::
 
-## Back to that 61½-hour flight
+## Conclusion
 
-It's the most memorable flight in this dataset, and the least representative. The flight you're most likely to take left on time. The scary numbers, from multi-day delays to a "worst airport" with nine flights to a "busiest day" that just happened to occur five times, all come from the edges of the data.
+The 61½-hour delay that opened this analysis is the most extreme flight in the data, but it is far from typical; most flights in June 2023 left on time. The results that appear most alarming, including multi-day delays, a "worst airport" with nine flights, and a "busiest day" that simply occurred five times, all come from the edges of the data. Recognizing that difference is what turns raw query results into useful conclusions.
 
-**What this means if you're flying:**
+What this means for travelers:
 
-- **Don't let the average scare you.** The typical flight wasn't late at all. The average is inflated by a few disasters.
-- **Saturdays are quieter.** The other six days were all within about 7% of each other, flights per day.
-- **Read airport rankings carefully.** Ask how many flights they're based on before you avoid an airport.
-- **Cancellations aren't just weather.** Where you connect matters, and so do the airline's operations.
+- **Don't judge delays by the average alone.** The typical flight wasn't late, and a few extreme delays raise the average.
+- **Saturdays are quieter.** The other six days were within about 7% of each other in flights per day.
+- **Check how many flights a ranking is based on.** Some "worst airport" results come from only a few flights.
+- **Cancellations aren't only about weather.** Airline operations and the connecting airport matter too.
 
 ## What I learned
 
-- **SQL gives you the right answer to the question you asked.** Whether that answer is *meaningful* is still up to you. The mean delay (21 min) hides a median of 0, "highest average" rankings reward tiny samples, and totals across days need normalizing by how many of each day there were.
+- **Correct SQL results still need interpretation.** The mean delay (21 min) hides a median of 0, "highest average" rankings favor small samples, and totals across days need to account for how many of each day there were.
 - **Loading data is part of the analysis.** `mysqlimport` silently turned the empty delay values of canceled flights into **0**, which made 12,219 canceled flights look on time and pulled the average delays down. I fixed Problems 4 and 5 by excluding canceled flights (`WHERE Cancelled = 0`), which changed one airline's answer in Problem 5.
-- **How to work with a large dataset from start to finish.** Getting 577,262 flights from a single CSV into a cloud database took several steps: copying the file to an EC2 server, bulk-loading it into MySQL on AWS RDS with `mysqlimport`, and organizing it into a star schema with one fact table (`al_perf`) and six dimension tables. Once that foundation was in place, window functions (`RANK() OVER`, rolling `AVG() OVER`) and CTEs turned more than half a million raw records into clear, practical answers for travelers.
+- **How to work with a large dataset from start to finish.** Getting 577,262 flights from a single CSV into a cloud database took several steps: copying the file to an EC2 server, bulk-loading it into MySQL on AWS RDS with `mysqlimport`, and organizing it into a star schema with one fact table (`al_perf`) and six dimension tables. With the data loaded, window functions (`RANK() OVER`, rolling `AVG() OVER`) and CTEs turned more than half a million records into useful answers for travelers.
 
 **Limitations:** this covers one month (June 2023), so it shows patterns for that month, not trends. Rankings keep ties, and delays are departure delays only. See [Methods & SQL](methods.qmd) for the exact queries.
 
