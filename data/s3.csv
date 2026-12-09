@@ -1,0 +1,16 @@
+airline_name,airport_code,n_departures,avg_departure_delay_minutes
+"SkyWest Airlines Inc.: OO",BWI,3,376.33
+"American Airlines Inc.: AA",HSV,25,136
+"PSA Airlines Inc.: OH",MSY,14,120.57
+"Frontier Airlines Inc.: F9",ORD,58,110.24
+"Alaska Airlines Inc.: AS",RSW,8,107.88
+"Envoy Air: MQ",GRB,1,93
+"JetBlue Airways: B6",ONT,30,92
+"United Air Lines Inc.: UA",OKC,28,90.18
+"Allegiant Air: G4",TRI,18,89.11
+"Delta Air Lines Inc.: DL",DAL,229,60.77
+"Endeavor Air Inc.: 9E",AVL,52,53.33
+"Spirit Air Lines: NK",RIC,89,52.03
+"Republic Airline: YX",ROA,24,40.79
+"Hawaiian Airlines Inc.: HA",PPG,13,40.38
+"Southwest Airlines Co.: WN",MTJ,30,33.7
