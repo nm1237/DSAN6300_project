@@ -1,0 +1,373 @@
+---
+title: "Late, Early, or Not at All"
+subtitle: "577,262 flights, one month, and the numbers that fool travelers"
+author: "Noelle Martell"
+date: "2026-12-09"
+execute:
+  output: asis
+---
+
+```{python}
+#| label: setup
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+# Embed each chart as plain HTML that loads plotly.js from its CDN (once).
+# This avoids require.js, which conflicts with Quarto's own scripts.
+_plotly_loaded = False
+def _show_html(self, *args, **kwargs):
+    global _plotly_loaded
+    html = self.to_html(full_html=False, include_plotlyjs=False if _plotly_loaded else "cdn",
+                        config={"displaylogo": False, "responsive": True})
+    _plotly_loaded = True
+    print("\n```{=html}\n" + html + "\n```\n")   # raw HTML block (chunks use output: asis)
+go.Figure.show = _show_html
+
+# Chart palette (validated categorical order) and chart chrome
+# Aviation sky palette: deep blue, sunset orange, sky blue, slate
+BLUE, ORANGE, AQUA, YELLOW = "#0b4f8a", "#f28c28", "#4ea8de", "#8a94a6"
+GRAY, INK, INK2, GRID = "#c2c2c2", "#191919", "#666666", "#e7e7e7"
+FONT = "system-ui, -apple-system, Segoe UI, sans-serif"
+
+def short_airline(name):
+    """'American Airlines Inc.: AA' -> 'American Airlines'"""
+    return name.split(":")[0].replace(" Inc.", "").replace(" Co.", "").strip()
+
+def short_airport(name):
+    """'Huntsville, AL: Huntsville International...' -> 'Huntsville, AL'"""
+    return name.split(":")[0].strip()
+
+def style(fig, height=420, grid="x"):
+    fig.update_layout(
+        template="simple_white", height=height,
+        font=dict(family=FONT, color=INK, size=13),
+        margin=dict(l=10, r=30, t=40, b=40),
+        hoverlabel=dict(bgcolor="white", font_color=INK, font_family=FONT),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font_color=INK2),
+    )
+    fig.update_xaxes(showgrid=(grid == "x"), gridcolor=GRID, linecolor=GRAY,
+                     tickfont_color=INK2, title_font_color=INK2)
+    fig.update_yaxes(showgrid=(grid == "y"), gridcolor=GRID, linecolor=GRAY,
+                     tickfont_color=INK2, title_font_color=INK2)
+    return fig
+
+q1 = pd.read_csv("data/q1.csv")
+q2 = pd.read_csv("data/q2.csv")
+q3 = pd.read_csv("data/q3.csv")
+q4 = pd.read_csv("data/q4.csv")
+q5 = pd.read_csv("data/q5.csv")
+q6a = pd.read_csv("data/q6a.csv")
+q6b = pd.read_csv("data/q6b.csv")
+q7 = pd.read_csv("data/q7.csv", parse_dates=["FlightDate"])
+```
+
+![](images/dulles_dusk.jpg){.banner fig-alt="Washington Dulles International Airport's main terminal and control tower at dusk, with red and orange light trails from cars on the curving access road."}
+
+[Washington Dulles International Airport at dusk. Photo: Joe Ravi, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), cropped.]{.photo-credit}
+
+::: {.stat-row}
+::: {.stat}
+[577,262]{.value}
+[flights in June 2023]{.label}
+:::
+::: {.stat}
+[15]{.value}
+[reporting airlines]{.label}
+:::
+::: {.stat}
+[21.4 min]{.value}
+[average departure delay (early = 0)]{.label}
+:::
+::: {.stat}
+[12,219]{.value}
+[canceled flights (2.1%)]{.label}
+:::
+:::
+
+Somewhere in June 2023, an American Airlines flight pushed back from the gate **61½ hours late**. That's two and a half days of waiting: long enough to have driven across the country instead.
+
+That flight is real. It sits in the U.S. Department of Transportation's on-time records, alongside every other domestic flight that month. I loaded all **577,262** of them into a MySQL database on AWS and asked the questions any traveler asks when booking a summer trip: *Will my flight be late? When should I fly? Which airport should I avoid? Will my flight even take off?*
+
+The answers kept pointing to the same lesson: **the flight you'll actually take is usually fine. The scary numbers come from rare disasters, quirks of the calendar, and airports with almost no flights.** Here's how to tell them apart.
+
+## 1. Will my flight be late?
+
+Probably not by much. More than half of the flights that took off (**54.5%**) left on time or early, so the *typical* delay, the median, was **0 minutes**.
+
+But every airline has a horror story. Here is each one's single worst departure of the month:
+
+::: {#fig-max-delay}
+```{python}
+d = q1.assign(airline=q1.airline_name.map(short_airline),
+              hours=q1.max_departure_delay_minutes / 60)
+fig = go.Figure(go.Bar(
+    x=d.hours, y=d.airline, orientation="h", marker_color=BLUE,
+    marker_line_width=0, width=0.6,
+    text=[f"{h:.1f} h" for h in d.hours], textposition="outside",
+    textfont_color=INK2,
+    customdata=d.max_departure_delay_minutes,
+    hovertemplate="<b>%{y}</b><br>Longest delay: %{customdata:,} min (%{x:.1f} hours)<extra></extra>",
+))
+fig.update_xaxes(title="Longest departure delay (hours)", range=[0, d.hours.max() * 1.15])
+style(fig, height=480).show()
+```
+
+Longest single departure delay per airline, June 2023 (Problem 1).
+:::
+
+That's our 61½-hour American Airlines flight (**3,695 minutes**) at the top, with SkyWest close behind at more than two days. Even the airline with the *mildest* worst case, Southwest, had a flight leave 9 hours late.
+
+So how early can a flight leave? If delays and early departures were mirror images, this next chart would look just as dramatic:
+
+::: {#fig-max-early}
+```{python}
+d = q2.assign(airline=q2.airline_name.map(short_airline)).iloc[::-1]
+fig = go.Figure(go.Bar(
+    x=d.max_early_departure_minutes, y=d.airline, orientation="h",
+    marker_color=AQUA, marker_line_width=0, width=0.6,
+    text=d.max_early_departure_minutes.astype(str) + " min", textposition="outside",
+    textfont_color=INK2,
+    hovertemplate="<b>%{y}</b><br>Left %{x} min early<extra></extra>",
+))
+fig.update_xaxes(title="Minutes ahead of schedule (note: minutes, not hours)", range=[0, 58])
+style(fig, height=480).show()
+```
+
+Earliest single departure per airline, in minutes ahead of schedule (Problem 2).
+:::
+
+::: {.takeaway}
+**Takeaway: late has no ceiling, early has a floor.** The earliest any flight left all month was **48 minutes** ahead of schedule (Alaska Airlines). The latest was **61½ hours** behind. A plane can't leave much before its passengers arrive, but nothing stops it from leaving days late. A handful of extreme delays drag the **average** up to 21 minutes, even though the **typical** flight wasn't late at all.
+:::
+
+If the average delay can mislead you, what about the obvious advice: *avoid the busiest days*?
+
+## 2. When should I fly?
+
+Rank the days of the week by total flights and the answer looks obvious: **Friday** and **Thursday** are the busiest, by a wide margin.
+
+Look at a calendar, though. June 2023 started on a Thursday, so the month had **five** Thursdays and **five** Fridays, but only **four** of every other day. Those two days had a head start of an extra day each.
+
+::: {#fig-weekday}
+```{python}
+order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+occurrences = q7.FlightDate.dt.day_name().value_counts()        # how many of each weekday June had
+d = q3.set_index("day_of_week").reindex(order[::-1]).reset_index()
+d["occurrences"] = d.day_of_week.map(occurrences)
+d["per_day"] = d.number_of_flights / d.occurrences
+colors = [BLUE if n == 5 else GRAY for n in d.occurrences]
+
+fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.06,
+                    subplot_titles=("Total flights in June (with rank)", "Average flights per single day"))
+fig.add_trace(go.Bar(
+    x=d.number_of_flights, y=d.day_of_week, orientation="h", marker_color=colors,
+    marker_line_width=0, width=0.6, showlegend=False,
+    text=[f"#{r}" for r in d.day_rank], textposition="inside", insidetextanchor="end",
+    textfont_color=["white" if n == 5 else INK for n in d.occurrences],
+    customdata=d[["day_rank", "occurrences"]],
+    hovertemplate="<b>%{y}</b><br>%{x:,} flights · rank %{customdata[0]}<br>%{customdata[1]} of these days in June<extra></extra>",
+), row=1, col=1)
+fig.add_trace(go.Bar(
+    x=d.per_day, y=d.day_of_week, orientation="h", marker_color=colors,
+    marker_line_width=0, width=0.6, showlegend=False,
+    text=[f"{v:,.0f}" for v in d.per_day], textposition="inside", insidetextanchor="end",
+    textfont_color=["white" if n == 5 else INK for n in d.occurrences],
+    hovertemplate="<b>%{y}</b><br>%{x:,.0f} flights per day<extra></extra>",
+), row=1, col=2)
+# legend entries for the two colors
+fig.add_trace(go.Bar(x=[None], y=[None], marker_color=BLUE, name="5 of this day in June"), row=1, col=1)
+fig.add_trace(go.Bar(x=[None], y=[None], marker_color=GRAY, name="4 of this day in June"), row=1, col=1)
+fig.update_annotations(font=dict(color=INK2, size=13))
+fig.update_xaxes(title="Flights", tickformat=",")
+style(fig, height=420)
+fig.update_layout(legend=dict(y=-0.25, yanchor="top"))
+fig.show()
+```
+
+Flights by day of week: total for June (left, Problem 3) vs. average per occurrence of that day (right).
+:::
+
+Divide by the number of times each day occurred, and the "busiest day" race becomes a three-way tie: **Friday, Monday and Thursday** all run about 19,900–20,000 flights a day. The real outlier is at the other end. **Saturday** is the quiet day, with about 2,100 fewer flights than an average weekday.
+
+Follow the month day by day and you can see the rhythm. A 3-day rolling average smooths out the noise, and every week the same thing happens: Saturday dips, then traffic climbs right back.
+
+::: {#fig-daily}
+```{python}
+is_sat = q7.FlightDate.dt.day_name() == "Saturday"
+fig = go.Figure()
+fig.add_trace(go.Scatter(
+    x=q7.FlightDate, y=q7.number_of_flights, name="Flights that day",
+    mode="lines+markers", line=dict(color="#a9d3f0", width=1),
+    marker=dict(size=8, color=["#ffffff" if s else "#a9d3f0" for s in is_sat],
+                line=dict(width=0)),
+    hovertemplate="%{x|%a %b %d}: %{y:,} flights<extra></extra>",
+))
+fig.add_trace(go.Scatter(
+    x=q7.FlightDate[is_sat], y=q7.number_of_flights[is_sat], name="Saturday",
+    mode="markers", marker=dict(size=10, color=ORANGE, line=dict(width=2, color="white")),
+    hoverinfo="skip",
+))
+fig.add_trace(go.Scatter(
+    x=q7.FlightDate, y=q7.avg_flights_3_days, name="3-day rolling average",
+    mode="lines", line=dict(color=BLUE, width=2),
+    hovertemplate="3-day average: %{y:,.0f}<extra></extra>",
+))
+fig.update_yaxes(title="Flights per day", range=[16500, 20500], tickformat=",")
+fig.update_xaxes(tickformat="%b %d", dtick=7 * 24 * 3600 * 1000, tick0="2023-06-03")
+style(fig, height=400, grid="y")
+fig.update_layout(hovermode="x unified")
+fig.show()
+```
+
+Flights per day in June 2023, with the 3-day rolling average (Problem 7).
+:::
+
+::: {.takeaway}
+**Takeaway: check the calendar before you trust a total.** "Friday is the busiest day" is mostly an artifact of June having five Fridays. Compare *per day*, and the one real signal is the **Saturday lull**, the lightest day of the week for air traffic. Otherwise, traffic was remarkably steady: the rolling average never left the 18,700–19,800 range.
+:::
+
+*(The y-axis starts at 16,500 to make the weekly rhythm visible. The Saturday dip is about 11% below an average weekday.)*
+
+Knowing *when* to fly is half of it. The other half is *where*.
+
+## 3. Which airport should I avoid?
+
+Ask SQL for the airport with the highest average departure delay, and you get an answer you probably didn't expect: not a giant hub like Atlanta or Chicago, but **Santa Maria, California (SMX)**, at **71.9 minutes** on average.
+
+Santa Maria had only **9 departures** all month. With so few flights, two or three bad days are enough to top the national rankings. Among airports busy enough to matter to most travelers (1,000+ departures), the worst was Fort Lauderdale (FLL) at **40.2 minutes**: still bad, but far from Santa Maria's headline number.
+
+The same trap catches every airline. Here is each airline's "worst airport", colored by how many flights the average is based on:
+
+::: {#fig-airline-airport}
+```{python}
+# Departures behind each average (supplementary query on the Methods page)
+n_flights = {
+    "SkyWest Airlines": 3, "American Airlines": 25, "PSA Airlines": 14, "Frontier Airlines": 58,
+    "Alaska Airlines": 8, "Envoy Air": 1, "JetBlue Airways": 30, "United Air Lines": 28,
+    "Allegiant Air": 18, "Delta Air Lines": 229, "Endeavor Air": 52, "Spirit Air Lines": 89,
+    "Republic Airline": 24, "Hawaiian Airlines": 13, "Southwest Airlines": 30,
+}
+d = q5.assign(airline=q5.airline_name.map(short_airline),
+              airport=q5.airport_name.map(short_airport)).iloc[::-1]
+d["n"] = d.airline.map(n_flights)
+small = d.n < 30
+fig = go.Figure()
+for mask, color, label in [(small, ORANGE, "Fewer than 30 departures"), (~small, BLUE, "30 or more departures")]:
+    s = d[mask]
+    fig.add_trace(go.Bar(
+        x=s.avg_departure_delay_minutes, y=s.airline, orientation="h", name=label,
+        marker_color=color, marker_line_width=0, width=0.6,
+        text=s.airport + " (n=" + s.n.astype(str) + ")", textposition="outside", textfont_color=INK2,
+        customdata=s[["airport", "n"]],
+        hovertemplate="<b>%{y}</b><br>%{customdata[0]}<br>Average delay: %{x:.1f} min<br>%{customdata[1]} departures<extra></extra>",
+    ))
+fig.update_yaxes(categoryorder="array", categoryarray=list(d.airline))
+fig.update_xaxes(title="Average departure delay at that airport (minutes)", range=[0, 520])
+style(fig, height=520)
+fig.show()
+```
+
+Each airline's highest-average-delay departure airport (Problem 5). Color shows how many flights that average is based on. The worst airport overall was Santa Maria (SMX), at 71.9 minutes (Problem 4).
+:::
+
+The orange bars tell the story. SkyWest's worst airport, Baltimore, averaged a staggering **376 minutes**, from just **3 flights**. Envoy's Green Bay "average" is a **single flight**. In all, **nine of the fifteen** "worst airports" rest on fewer than 30 departures. Only a few, like Delta at Dallas Love Field (229 departures), rest on enough flights to suggest a lasting problem rather than a few unlucky days.
+
+::: {.takeaway}
+**Takeaway: the fewer the flights, the louder the bad days.** A "highest average" query rewards the smallest groups, because the fewer flights there are, the more one disaster moves the average. The SQL answers are correct, but before you act on them, ask *how many flights is this based on?* A minimum threshold (for example `HAVING COUNT(*) >= 30`) or a median would give a fairer ranking.
+:::
+
+Everything so far has been about flights that left late, but some never left at all.
+
+## 4. Will my flight even take off?
+
+```{python}
+#| label: cancel-total
+total_cancelled = int(q6a.number_of_cancelled_flights.iloc[0])
+```
+
+**12,219 flights** never left the ground in June 2023. That's about **1 in every 47**, or 2.1%. The easy assumption is that it was the weather. The airlines' own reason codes tell a more complicated story:
+
+::: {#fig-cancel-reasons}
+```{python}
+reasons = pd.DataFrame({
+    "reason": ["Weather", "Carrier", "National Air System", "Security"],
+    "n": [5223, 4669, 2314, 13],
+    "color": [BLUE, ORANGE, AQUA, YELLOW],
+})
+assert reasons.n.sum() == total_cancelled  # ties back to the Problem 6a answer
+reasons["pct"] = reasons.n / total_cancelled * 100
+d = reasons.iloc[::-1]
+fig = go.Figure(go.Bar(
+    x=d.n, y=d.reason, orientation="h", marker_color=d.color, marker_line_width=0, width=0.6,
+    text=[f"{n:,} ({p:.0f}%)" if p >= 1 else f"{n:,} (<1%)" for n, p in zip(d.n, d.pct)],
+    textposition="outside", textfont_color=INK2,
+    hovertemplate="<b>%{y}</b><br>%{x:,} cancellations<extra></extra>",
+))
+fig.update_xaxes(title="Canceled flights", range=[0, 6500], tickformat=",")
+style(fig, height=300).show()
+```
+
+Cancellations by reason, June 2023 (supplementary query; totals sum to Problem 6a).
+:::
+
+Weather was the leading cause (**43%**), but not by much. Close behind at **38%** were the airlines' own problems ("Carrier": crew, maintenance, aircraft). Add the National Air System (air-traffic control, congestion, airport operations) at **19%**, and **more than half** of all cancellations weren't officially blamed on the weather at all.
+
+The mix also depends heavily on *where* you fly from. Finding the most common reason at each departure airport shows how much it varies. Here are the 15 airports with the most cancellations for their top reason:
+
+::: {#fig-cancel-airports}
+```{python}
+color_of = dict(zip(reasons.reason, reasons.color))
+def airport_label(name):
+    """'New York, NY: LaGuardia' -> 'LaGuardia (NY)' so two airports in one city stay distinct"""
+    city, airport = name.split(": ", 1)
+    airport = airport.replace("International", "Intl").strip()
+    return f"{airport} ({city.split(', ')[-1]})"
+
+d = q6b.head(15).assign(airport=lambda x: x.airport_name.map(airport_label)).iloc[::-1]
+assert d.airport.is_unique
+fig = go.Figure()
+for reason in ["Weather", "Carrier", "National Air System"]:
+    s = d[d.most_frequent_reason == reason]
+    fig.add_trace(go.Bar(
+        x=s.number_of_cancellations, y=s.airport, orientation="h", name=reason,
+        marker_color=color_of[reason], marker_line_width=0, width=0.6,
+        text=s.number_of_cancellations, textposition="outside", textfont_color=INK2,
+        customdata=s.airport_name,
+        hovertemplate="<b>%{customdata}</b><br>Top reason: " + reason + "<br>%{x} cancellations<extra></extra>",
+    ))
+fig.update_yaxes(categoryorder="array", categoryarray=list(d.airport))
+fig.update_xaxes(title="Cancellations for the airport's most frequent reason", range=[0, q6b.number_of_cancellations.max() * 1.12])
+style(fig, height=520).show()
+```
+
+Most frequent cancellation reason at the 15 departure airports with the most cancellations for that reason (Problem 6b).
+:::
+
+Three airports in the same metro area, three different problems. **Newark** lost the most flights to **weather** (648 cancellations). A few miles away, **LaGuardia** and **JFK** were dominated by **National Air System** problems: too many planes for New York's crowded airspace. Meanwhile, cancellations at **Denver**, **Chicago O'Hare** and **Atlanta** were mostly the **carriers'** own doing.
+
+Across all 264 airports with any cancellations, weather was the top reason at 147 of them, carrier at 95, and National Air System at 44. Those add up to more than 264 because 23 airports had a **tie** between two reasons, and the query keeps both rather than picking one arbitrarily.
+
+::: {.takeaway}
+**Takeaway: "it was the weather" is only part of the story.** About **4 in 10** cancellations came from problems the airlines themselves control, and in New York the bottleneck is the air-traffic system itself. If you're choosing where to connect, ask *why* an airport cancels flights, not just *how often*.
+:::
+
+## Back to that 61½-hour flight
+
+It's the most memorable flight in this dataset, and the least representative. The flight you're most likely to take left on time. The scary numbers, from multi-day delays to a "worst airport" with nine flights to a "busiest day" that just happened to occur five times, all come from the edges of the data.
+
+**What this means if you're flying:**
+
+- **Don't let the average scare you.** The typical flight wasn't late at all. The average is inflated by a few disasters.
+- **Saturdays are quieter.** The other six days were all within about 7% of each other, flights per day.
+- **Read airport rankings carefully.** Ask how many flights they're based on before you avoid an airport.
+- **Cancellations aren't just weather.** Where you connect matters, and so do the airline's operations.
+
+## What I learned
+
+- **SQL gives you the right answer to the question you asked.** Whether that answer is *meaningful* is still up to you. The mean delay (21 min) hides a median of 0, "highest average" rankings reward tiny samples, and totals across days need normalizing by how many of each day there were.
+- **Loading data is part of the analysis.** `mysqlimport` silently turned the empty delay values of canceled flights into **0**, which made 12,219 canceled flights look on time and pulled the average delays down. I fixed Problems 4 and 5 by excluding canceled flights (`WHERE Cancelled = 0`), which changed one airline's answer in Problem 5.
+- **How to work with a large dataset from start to finish.** Getting 577,262 flights from a single CSV into a cloud database took several steps: copying the file to an EC2 server, bulk-loading it into MySQL on AWS RDS with `mysqlimport`, and organizing it into a star schema with one fact table (`al_perf`) and six dimension tables. Once that foundation was in place, window functions (`RANK() OVER`, rolling `AVG() OVER`) and CTEs turned more than half a million raw records into clear, practical answers for travelers.
+
+**Limitations:** this covers one month (June 2023), so it shows patterns for that month, not trends. Rankings keep ties, and delays are departure delays only. See [Methods & SQL](methods.qmd) for the exact queries.
+
+{{< include _credits.md >}}

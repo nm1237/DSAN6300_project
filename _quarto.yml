@@ -1,0 +1,30 @@
+project:
+  type: website
+  output-dir: _site
+  render:
+    - index.qmd
+    - methods.qmd
+  resources:
+    - data/
+
+website:
+  title: "June 2023 Flights"
+  navbar:
+    left:
+      - href: index.qmd
+        text: The Story
+      - href: methods.qmd
+        text: Methods & SQL
+
+format:
+  html:
+    theme: cosmo
+    css: styles.css
+    toc: true
+    toc-title: "On this page"
+    page-layout: article
+    smooth-scroll: true
+
+execute:
+  echo: false
+  warning: false

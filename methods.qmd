@@ -1,0 +1,308 @@
+---
+title: "Methods & SQL"
+subtitle: "How the data was loaded, checked and queried"
+---
+
+## Data
+
+- **Source:** U.S. DOT Bureau of Transportation Statistics, *Reporting Carrier On-Time Performance (1987–present)*, filtered to **June 2023** (577,262 flights, 30 days, 15 reporting airlines).
+- **Dimension tables:** `L_AIRLINE_ID`, `L_AIRPORT`, `L_AIRPORT_ID`, `L_CANCELATION`, `L_DISTANCE_GROUP_250`, `L_WEEKDAYS`.
+
+## Pipeline
+
+![](images/pipeline.svg){.pipeline fig-alt="Pipeline diagram: al_perf.csv is copied from the laptop to an EC2 instance with scp and loaded into MySQL on AWS RDS with mysqlimport; six dimension CSVs are loaded with the MySQL Workbench import wizard; queries run in MySQL Workbench, results are exported as CSV files, and the Quarto website draws its charts from them."}
+
+1. Created the `FAA` schema (utf8) on a **MySQL database in AWS RDS**, then created the fact table `al_perf` with the provided `CreateFactTable.sql`.
+2. Launched an **EC2** instance, copied `al_perf.csv` to it with `scp`, installed the MariaDB client, and bulk-loaded the file with `mysqlimport`:
+   ```bash
+   mysqlimport --local --compress --user=admin -p --host=<rds-endpoint> \
+     --fields-terminated-by=',' --fields-optionally-enclosed-by='"' FAA al_perf.csv
+   # FAA.al_perf: Records: 577263  Deleted: 0  Skipped: 0  Warnings: 157762
+   ```
+   577,263 = 577,262 flights + the CSV header line. The EC2 instance was terminated afterwards.
+3. Loaded the six dimension tables with MySQL Workbench's Table Data Import Wizard and checked every table's row count against its source file.
+
+## Star schema
+
+`al_perf` is the **fact table** (one row per flight). Its codes join to the **dimension tables** for readable names:
+
+| Fact column (`al_perf`) | Dimension table | Gives |
+|---|---|---|
+| `DOT_ID_Reporting_Airline` | `L_AIRLINE_ID (ID, Name)` | airline name |
+| `Origin`, `Dest` | `L_AIRPORT (Code, Name)` | airport name |
+| `OriginAirportID`, `DestAirportID` | `L_AIRPORT_ID (ID, Name)` | airport name |
+| `DayOfWeek` | `L_WEEKDAYS (Code, Day)` | weekday name |
+| `CancellationCode` | `L_CANCELATION (Code, Reason)` | cancellation reason |
+| `DistanceGroup` | `L_DISTANCE_GROUP_250 (Code, DistanceInterval)` | distance band |
+
+## Data-quality issues and how they were handled
+
+- **Empty values became 0.** `mysqlimport` loads an empty CSV field into a numeric column as `0`, not `NULL` (the 157,762 warnings). Canceled flights have no departure, so their `DepDelayMinutes` became 0 and they looked on time. **Problems 4 and 5 exclude canceled flights** (`WHERE p.Cancelled = 0`) so they don't drag averages down. This changed several Problem 5 values and one airline's answer (Republic: Pensacola → Roanoke).
+- **Header row.** The CSV header was loaded as one junk row. It has no matching airline, airport or weekday, so the joins drop it, and Problem 7 filters it out with `WHERE p.Year = 2023`.
+- **Early departures.** Problem 4 treats early departures as 0 minutes by averaging `DepDelayMinutes` (which is `0` when `DepDelay` is negative).
+- **Ties.** Problems 3, 5 and 6b use `RANK()`, which keeps ties. In 6b, 23 airports have two equally common reasons, so 264 airports produce 287 rows.
+
+## Checks
+
+- **Loaded data:** `SELECT COUNT(*)` on all seven tables in MySQL matched the source files (577,263 rows in `al_perf`, including the header line, and 1,665 / 6,545 / 6,527 / 4 / 11 / 8 rows in the dimension tables).
+- **Supporting numbers:** every additional figure on the story page was produced in **MySQL** by the [supplementary queries](#supplementary-queries) below.
+- **Consistency:** the cancellation totals by reason (Supplementary 4) add up to the 12,219 canceled flights in Problem 6a.
+
+## SQL queries
+
+Row counts are the ones MySQL Workbench reported. [Download the .sql file](data/hw4_Noelle_Martell_nm1237.sql)
+
+```sql
+/* Problem 1: Find maximal departure delay in minutes for each airline. Sort results from
+smallest to largest maximum delay. Output airline names and values of the delay. */
+SELECT a.Name AS airline_name,
+       MAX(p.DepDelay) AS max_departure_delay_minutes
+FROM FAA.al_perf p
+JOIN FAA.L_AIRLINE_ID a
+  ON p.DOT_ID_Reporting_Airline = a.ID
+GROUP BY a.Name
+ORDER BY max_departure_delay_minutes ASC;
+-- Rows returned: 15
+
+
+/* Problem 2: Find maximal early departures in minutes for each airline. Sort results from
+largest to smallest. Output airline names. */
+SELECT a.Name AS airline_name,
+       -MIN(p.DepDelay) AS max_early_departure_minutes
+FROM FAA.al_perf p
+JOIN FAA.L_AIRLINE_ID a
+  ON p.DOT_ID_Reporting_Airline = a.ID
+WHERE p.DepDelay < 0
+GROUP BY a.Name
+ORDER BY max_early_departure_minutes DESC;
+-- Rows returned: 15
+
+
+/* Problem 3: Rank days of the week by the number of flights performed by all airlines on that day
+(1 is the busiest). Output the day of the week names, number of flights and ranks in the rank increasing order. */
+SELECT w.Day AS day_of_week,
+       COUNT(*) AS number_of_flights,
+       RANK() OVER (ORDER BY COUNT(*) DESC) AS day_rank
+FROM FAA.al_perf p
+JOIN FAA.L_WEEKDAYS w
+  ON p.DayOfWeek = w.Code
+GROUP BY w.Day
+ORDER BY day_rank;
+-- Rows returned: 7
+
+
+/* Problem 4: Find the airport that has the highest average departure delay among all airports.
+Consider 0 minutes delay for flights that departed early. Output one line of results:
+the airport name, code, and average delay. */
+SELECT ap.Name AS airport_name,
+       p.Origin AS airport_code,
+       ROUND(AVG(p.DepDelayMinutes), 2) AS avg_departure_delay_minutes
+FROM FAA.al_perf p
+JOIN FAA.L_AIRPORT ap
+  ON p.Origin = ap.Code
+WHERE p.Cancelled = 0
+GROUP BY ap.Name, p.Origin
+ORDER BY avg_departure_delay_minutes DESC
+LIMIT 1;
+-- Rows returned: 1
+
+
+/* Problem 5: For each airline find an airport where it has the highest average departure delay.
+Output an airline name, a name of the airport that has the highest average delay,
+and the value of that average delay. */
+WITH airline_airport AS (
+    SELECT p.DOT_ID_Reporting_Airline AS airline_id,
+           p.Origin AS airport_code,
+           AVG(p.DepDelayMinutes) AS avg_delay,
+           RANK() OVER (PARTITION BY p.DOT_ID_Reporting_Airline
+                        ORDER BY AVG(p.DepDelayMinutes) DESC) AS delay_rank
+    FROM FAA.al_perf p
+    WHERE p.Cancelled = 0
+    GROUP BY p.DOT_ID_Reporting_Airline, p.Origin
+)
+SELECT a.Name AS airline_name,
+       ap.Name AS airport_name,
+       ROUND(aa.avg_delay, 2) AS avg_departure_delay_minutes
+FROM airline_airport aa
+JOIN FAA.L_AIRLINE_ID a
+  ON aa.airline_id = a.ID
+JOIN FAA.L_AIRPORT ap
+  ON aa.airport_code = ap.Code
+WHERE aa.delay_rank = 1
+ORDER BY avg_departure_delay_minutes DESC;
+-- Rows returned: 15
+
+
+-- Problem 6a: Check if your dataset has any canceled flights.
+SELECT COUNT(*) AS number_of_cancelled_flights
+FROM FAA.al_perf
+WHERE Cancelled = 1;
+-- Rows returned: 1
+-- Answer: Yes, there are 12219 canceled flights in June 2023.
+
+
+/* Problem 6b: If it does, what was the most frequent reason for each departure airport?
+Output airport name, the most frequent reason, and the number of cancelations for that reason. */
+WITH airport_reasons AS (
+    SELECT p.Origin AS airport_code,
+           p.CancellationCode AS reason_code,
+           COUNT(*) AS n_cancellations,
+           RANK() OVER (PARTITION BY p.Origin
+                        ORDER BY COUNT(*) DESC) AS reason_rank
+    FROM FAA.al_perf p
+    WHERE p.Cancelled = 1
+    GROUP BY p.Origin, p.CancellationCode
+)
+SELECT ap.Name AS airport_name,
+       c.Reason AS most_frequent_reason,
+       ar.n_cancellations AS number_of_cancellations
+FROM airport_reasons ar
+JOIN FAA.L_AIRPORT ap
+  ON ar.airport_code = ap.Code
+JOIN FAA.L_CANCELATION c
+  ON ar.reason_code = c.Code
+WHERE ar.reason_rank = 1
+ORDER BY number_of_cancellations DESC, airport_name;
+-- Rows returned: 287
+
+
+/* Problem 7: Build a report that for each day output average number of flights considering
+the current and the previous two days. */
+WITH daily_flights AS (
+    SELECT p.FlightDate,
+           COUNT(*) AS number_of_flights
+    FROM FAA.al_perf p
+    WHERE p.Year = 2023
+    GROUP BY p.FlightDate
+)
+SELECT FlightDate,
+       number_of_flights,
+       ROUND(AVG(number_of_flights) OVER (
+           ORDER BY FlightDate
+           ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+       ), 2) AS avg_flights_3_days
+FROM daily_flights
+ORDER BY FlightDate;
+-- Rows returned: 30
+
+```
+
+### Supplementary queries
+
+These five queries aren't part of the 7 required problems. They produce the supporting numbers on the story page (the 21.4-minute average, 54.5% on time or early, the flight counts behind the "worst airport" averages, and the cancellation totals by reason). They were run in MySQL Workbench on the same `FAA` database, with each result added below its query as a comment.
+
+[Download the supplementary .sql file](data/hw4_Supplementary.sql)
+
+Results (CSV): [Supplementary 1](data/s1.csv) · [2a](data/s2a.csv) · [2b](data/s2b.csv) · [3](data/s3.csv) · [4](data/s4.csv)
+
+```sql
+/* Supplementary 1: Overall departure delay for flights that actually departed.
+Gives the average delay (early = 0) and the share of flights that left on time or early. */
+SELECT COUNT(*) AS departed_flights,
+       ROUND(AVG(p.DepDelayMinutes), 2) AS avg_departure_delay_minutes,
+       ROUND(100 * AVG(p.DepDelay <= 0), 1) AS pct_on_time_or_early
+FROM FAA.al_perf p
+WHERE p.Cancelled = 0
+  AND p.Year = 2023;
+-- Result: departed_flights 565043 | avg_departure_delay_minutes 21.37 | pct_on_time_or_early 54.5
+-- Since more than 50% left on time or early (delay = 0), the median delay is 0 minutes.
+
+
+/* Supplementary 2a: Airports with the highest average departure delay, with the number of
+departures behind each average (supports the small-sample point in Problem 4). */
+SELECT p.Origin AS airport_code,
+       COUNT(*) AS n_departures,
+       ROUND(AVG(p.DepDelayMinutes), 2) AS avg_departure_delay_minutes
+FROM FAA.al_perf p
+WHERE p.Cancelled = 0
+GROUP BY p.Origin
+ORDER BY avg_departure_delay_minutes DESC
+LIMIT 5;
+-- Result (top 5): SMX 9 departures 71.89 | HTS 69 58.38 | CLL 85 57.15 | DDC 47 56.83 | PRC 60 56.70
+
+
+/* Supplementary 2b: Same, but only airports with at least 1,000 departures. */
+SELECT p.Origin AS airport_code,
+       COUNT(*) AS n_departures,
+       ROUND(AVG(p.DepDelayMinutes), 2) AS avg_departure_delay_minutes
+FROM FAA.al_perf p
+WHERE p.Cancelled = 0
+GROUP BY p.Origin
+HAVING COUNT(*) >= 1000
+ORDER BY avg_departure_delay_minutes DESC
+LIMIT 5;
+-- Result (top 5): FLL 6668 departures 40.19 | MIA 7936 36.27 | MCO 12860 35.85 | EWR 10378 34.96 | SJU 2928 34.93
+
+
+/* Supplementary 3: Number of departures behind each airline's worst-airport average (Problem 5). */
+WITH airline_airport AS (
+    SELECT p.DOT_ID_Reporting_Airline AS airline_id,
+           p.Origin AS airport_code,
+           COUNT(*) AS n_departures,
+           AVG(p.DepDelayMinutes) AS avg_delay,
+           RANK() OVER (PARTITION BY p.DOT_ID_Reporting_Airline
+                        ORDER BY AVG(p.DepDelayMinutes) DESC) AS delay_rank
+    FROM FAA.al_perf p
+    WHERE p.Cancelled = 0
+    GROUP BY p.DOT_ID_Reporting_Airline, p.Origin
+)
+SELECT a.Name AS airline_name,
+       aa.airport_code,
+       aa.n_departures,
+       ROUND(aa.avg_delay, 2) AS avg_departure_delay_minutes
+FROM airline_airport aa
+JOIN FAA.L_AIRLINE_ID a
+  ON aa.airline_id = a.ID
+WHERE aa.delay_rank = 1
+ORDER BY avg_departure_delay_minutes DESC;
+-- Result: 15 rows; averages identical to Problem 5. Departures behind each average:
+-- SkyWest BWI 3 | American HSV 25 | PSA MSY 14 | Frontier ORD 58 | Alaska RSW 8 | Envoy GRB 1 |
+-- JetBlue ONT 30 | United OKC 28 | Allegiant TRI 18 | Delta DAL 229 | Endeavor AVL 52 |
+-- Spirit RIC 89 | Republic ROA 24 | Hawaiian PPG 13 | Southwest MTJ 30  (9 of 15 are under 30)
+
+
+/* Supplementary 4: Total cancellations by reason (sums to the 12,219 in Problem 6a). */
+SELECT c.Reason AS cancellation_reason,
+       COUNT(*) AS n_cancellations
+FROM FAA.al_perf p
+JOIN FAA.L_CANCELATION c
+  ON p.CancellationCode = c.Code
+WHERE p.Cancelled = 1
+GROUP BY c.Reason
+ORDER BY n_cancellations DESC;
+-- Result: Weather 5223 | Carrier 4669 | National Air System 2314 | Security 13  (total 12219 = Problem 6a)
+```
+
+::: {.callout-note title="Key SQL Skills Used"}
+- **Window Functions**: `RANK() OVER` to rank the days of the week (Problem 3), `RANK() OVER (PARTITION BY ...)` to rank within each airline or airport (Problems 5, 6b), and `AVG() OVER (ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)` for the 3-day rolling average (Problem 7)
+- **Common Table Expressions (CTEs)**: `WITH` blocks for multi-step aggregations (Problems 5, 6b, 7)
+- **JOINs**: connecting the fact table `al_perf` to the dimension tables (`L_AIRLINE_ID`, `L_AIRPORT`, `L_WEEKDAYS`, `L_CANCELATION`) for readable names
+- **Aggregate Functions**: `MAX()`, `MIN()`, `AVG()`, `COUNT()` for summarizing delays and flight counts
+- **Conditional Filtering**: `WHERE Cancelled = 0` to keep canceled flights out of delay averages, and `WHERE Cancelled = 1` to study cancellations
+:::
+
+## Result files (CSV)
+
+| Problem | File | Rows |
+|---|---|---|
+| 1 | [q1.csv](data/q1.csv) | 15 |
+| 2 | [q2.csv](data/q2.csv) | 15 |
+| 3 | [q3.csv](data/q3.csv) | 7 |
+| 4 | [q4.csv](data/q4.csv) | 1 |
+| 5 | [q5.csv](data/q5.csv) | 15 |
+| 6a | [q6a.csv](data/q6a.csv) | 1 |
+| 6b | [q6b.csv](data/q6b.csv) | 287 |
+| 7 | [q7.csv](data/q7.csv) | 30 |
+
+::: {.callout-note title="Technologies Used"}
+- **AWS EC2**: Temporary Linux server for bulk-loading the flight data
+- **AWS RDS (MySQL)**: Cloud database hosting the FAA star schema
+- **MariaDB client (`mysqlimport`)**: Bulk import of `al_perf.csv`
+- **MySQL Workbench**: Database management, SQL queries and CSV exports
+- **Python (pandas, Plotly)**: Interactive charts built from the query results
+- **Quarto**: Website creation and rendering
+- **GitHub Pages**: Website hosting and deployment
+- **Claude (Anthropic)**: AI assistant that guided the AWS setup, helped draft and double-check the SQL queries, and wrote the chart and website code.
+:::
+
+{{< include _credits.md >}}
